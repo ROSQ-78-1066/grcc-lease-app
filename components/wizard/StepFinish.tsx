@@ -22,7 +22,7 @@ interface Me {
   demoMode: boolean;
 }
 
-export function StepFinish({ st, back }: { st: WizardState; back: () => void }) {
+export function StepFinish({ st, update, back }: { st: WizardState; update: (p: Partial<WizardState>) => void; back: () => void }) {
   const f = st.form;
   const missing = missingFields(f);
   const [res, setRes] = useState<GenResult | null>(null);
@@ -43,8 +43,17 @@ export function StepFinish({ st, back }: { st: WizardState; back: () => void }) 
     setBusy(true);
     setErr("");
     try {
-      setRes(await postJSON<GenResult>("/api/generate", { form: f, allowMissing: true }));
+      setRes(
+        await postJSON<GenResult>("/api/generate", {
+          form: f,
+          allowMissing: true,
+          reviseKey: st.revise?.key,
+          newVersion: st.revise?.newVersion,
+        }),
+      );
       setVer((v) => v + 1);
+      // Only the first generate of a revision creates a new version; later ones update it.
+      if (st.revise?.newVersion) update({ revise: { ...st.revise, newVersion: false } });
     } catch (e) {
       setErr((e as Error).message);
     } finally {

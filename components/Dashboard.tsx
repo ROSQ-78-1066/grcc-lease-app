@@ -21,6 +21,8 @@ interface Deal {
   createdBy: string;
   docxPath: string;
   pdfPath: string | null;
+  version?: number;
+  versionCount?: number;
   executedPath?: string;
   loi: { docxPath: string; pdfPath: string | null; signedPath?: string } | null;
   signing: { lease?: EnvRef; loi?: EnvRef };
@@ -91,7 +93,7 @@ export function Dashboard() {
                       Out for signature
                     </span>
                   ) : d.docxPath ? (
-                    <span className="badge bg-sky-100 text-sky-800">Draft</span>
+                    <span className="badge bg-sky-100 text-sky-800">Draft{(d.version ?? 1) > 1 ? ` v${d.version}` : ""}</span>
                   ) : (
                     <span className="badge bg-violet-100 text-violet-800">LOI stage</span>
                   )}
@@ -140,10 +142,21 @@ export function Dashboard() {
                       </button>
                     )
                   )}
+                  {d.status !== "executed" && d.docxPath && d.signing?.lease?.status !== "out" && (
+                    <Link
+                      className="ml-3 text-brand-600 hover:underline"
+                      href={`/new?revise=${encodeURIComponent(d.key)}`}
+                      title={`Reopen with every answer filled in; saves as Draft v${(d.version ?? 1) + 1} and keeps v${d.version ?? 1}`}
+                    >
+                      Revise
+                    </Link>
+                  )}
                   {d.status !== "executed" && d.docxPath && d.signing?.lease?.status !== "out" && d.signing?.loi?.status !== "out" && (
                     confirmDel === d.key ? (
                       <span className="ml-3 inline-flex items-center gap-2">
-                        <span className="text-xs text-stone-600">Delete draft?</span>
+                        <span className="text-xs text-stone-600">
+                          {(d.versionCount ?? 1) > 1 ? `Delete all ${d.versionCount} versions of this draft?` : "Delete draft?"}
+                        </span>
                         <button className="text-xs font-semibold text-red-700 hover:underline" onClick={() => del(d.key)}>
                           Yes, delete
                         </button>

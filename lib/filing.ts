@@ -19,7 +19,7 @@ export function cleanBaseName(name: string): string {
     name
       .replace(/\.pdf$/i, "")
       .replace(marker, " ")
-      .replace(/[\s_-]*(?<![A-Za-z])draft(?![A-Za-z])[\s_-]*/gi, " ")
+      .replace(/[\s_-]*(?<![A-Za-z])draft(?![A-Za-z])(\s*v\d+)?[\s_-]*/gi, " ")
       .replace(/[\s_()\[\]-]+$/, ""),
   );
 }

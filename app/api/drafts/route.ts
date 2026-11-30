@@ -8,7 +8,13 @@ import { StorageError } from "@/lib/storage/types";
 export const runtime = "nodejs";
 
 // GET — deals for the dashboard, plus any signed PDFs waiting to be filed
-export const GET = withAuth(async (_s, storage) => {
+export const GET = withAuth(async (_s, storage, req) => {
+  const one = new URL(req.url).searchParams.get("key");
+  if (one) {
+    const rec = await loadDeal(storage, one);
+    if (!rec) throw new StorageError("That draft no longer exists.", 404);
+    return NextResponse.json({ deal: { key: rec.key, form: rec.form, version: rec.version ?? 1, status: rec.status, signing: rec.signing ?? {} } });
+  }
   const deals = await listDeals(storage);
   let waiting: string[] = [];
   try {
@@ -26,6 +32,8 @@ export const GET = withAuth(async (_s, storage) => {
       createdBy: d.createdBy.name,
       docxPath: d.docxPath,
       pdfPath: d.pdfPath,
+      version: d.version ?? 1,
+      versionCount: (d.versions?.length ?? 0) + (d.docxPath ? 1 : 0),
       executedPath: d.executedPath,
       loi: d.loi ? { docxPath: d.loi.docxPath, pdfPath: d.loi.pdfPath, signedPath: d.loi.signedPath } : null,
       signing: d.signing ?? {},
