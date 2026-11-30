@@ -44,6 +44,10 @@ export interface Submission {
   ip: string;
   values: Record<string, string>;
   signedName: string;
+  /** Owners/guarantors who signed the personal credit authorization (no SSN or date of birth stored here). */
+  people?: { name: string; role: string; homeAddress: string; ssnLast4: string; signature: string }[];
+  /** Confidential PDF with full SSNs and dates of birth (in the hidden _lease-app-data folder). */
+  creditAuthPath?: string;
 }
 export interface AppLink {
   id: string;
@@ -209,11 +213,10 @@ export const APP_FIELDS: { section: string; fields: { key: string; label: string
     ],
   },
   {
-    section: "References and guarantors",
+    section: "References",
     fields: [
       { key: "currentLandlord", label: "Current landlord (name and phone)" },
       { key: "bankReference", label: "Bank (name, contact and phone)" },
-      { key: "guarantors", label: "Proposed personal guarantor(s): names and home addresses", type: "textarea" },
     ],
   },
 ];
@@ -223,8 +226,114 @@ export const CERTIFY_TEXT =
   "including by contacting the references listed and obtaining business credit reports. I understand that this application " +
   "does not create a lease, and that no lease exists until one is signed by both Landlord and Tenant.";
 
+// ---------------------------------------------------------------------------
+// Owners and personal guarantors: personal credit authorization
+// ---------------------------------------------------------------------------
+export const CREDIT_AUTH_TEXT =
+  "I authorize Bluewater Corporate Center, LLC and its agents to obtain my personal consumer credit report and verify the " +
+  "information provided, in connection with this application and any lease or guaranty.";
+export const MAX_PEOPLE = 4;
+export const PERSON_ROLES = ["Owner", "Personal guarantor", "Owner and personal guarantor"];
+
+export interface Person {
+  name: string;
+  role: string;
+  dob: string; // YYYY-MM-DD
+  homeAddress: string;
+  ssn: string; // 9 digits
+  signature: string;
+}
+
+export const ssnLast4 = (ssn: string) => ssn.replace(/\D/g, "").slice(-4);
+export const maskSsn = (ssn: string) => `XXX-XX-${ssnLast4(ssn)}`;
+const fmtSsn = (d: string) => `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}`;
+const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** Reads p0_name, p0_role, p0_dob, p0_address, p0_ssn, p0_auth, p0_signature ... from the form. Throws a message for the applicant. */
+export function parsePeople(get: (k: string) => string): { people: Person[]; error?: string } {
+  const people: Person[] = [];
+  for (let i = 0; i < MAX_PEOPLE; i++) {
+    const v = (k: string) => (get(`p${i}_${k}`) || "").trim();
+    const any = ["name", "role", "dob", "address", "ssn", "signature"].some((k) => v(k));
+    if (!any) continue;
+    const n = people.length + 1;
+    const name = v("name").slice(0, 120);
+    const label = name || `person ${n}`;
+    if (!name) return { people, error: `Owner / guarantor ${n}: please enter the full legal name.` };
+    const role = v("role");
+    if (!PERSON_ROLES.includes(role)) return { people, error: `${label}: please choose a role.` };
+    const dob = v("dob");
+    const d = new Date(`${dob}T12:00:00Z`);
+    const age = (Date.now() - d.getTime()) / (365.25 * 24 * 3600 * 1000);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || isNaN(d.getTime()) || age < 18 || age > 110)
+      return { people, error: `${label}: please enter a valid date of birth.` };
+    const homeAddress = v("address").slice(0, 300);
+    if (!homeAddress) return { people, error: `${label}: please enter a home address.` };
+    const ssn = v("ssn").replace(/\D/g, "");
+    if (ssn.length !== 9 || /^0{9}$/.test(ssn) || ssn.startsWith("000") || ssn.startsWith("666") || ssn.startsWith("9"))
+      return { people, error: `${label}: please enter a valid 9-digit Social Security number.` };
+    if (v("auth") !== "1") return { people, error: `${label}: please check the personal credit authorization box.` };
+    const signature = v("signature").slice(0, 120);
+    if (normName(signature) !== normName(name))
+      return { people, error: `${label}: to sign the authorization, type the full legal name exactly as entered above.` };
+    people.push({ name, role, dob, homeAddress, ssn, signature });
+  }
+  if (!people.length) return { people, error: "Please add at least one owner or personal guarantor and sign the personal credit authorization." };
+  return { people };
+}
+
+/** Confidential PDF: full SSNs and dates of birth with each signed authorization. Saved only in the hidden data folder. */
+export async function creditAuthPdf(people: Person[], meta: { business: string; suite: string; submittedAt: string; ip: string }) {
+  const doc = await PDFDocument.create();
+  const helv = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const W = 612, H = 792, M = 54;
+  let page = doc.addPage([W, H]);
+  let y = H - M;
+  const write = (t: string, size = 10, font = helv) => {
+    const words = ansi(t).split(" ");
+    let line = "";
+    const flush = () => {
+      if (y < M + size) {
+        page = doc.addPage([W, H]);
+        y = H - M;
+      }
+      page.drawText(line, { x: M, y: y - size, size, font, color: rgb(0.1, 0.1, 0.12) });
+      y -= size + 4;
+      line = "";
+    };
+    for (const w of words) {
+      const c = line ? `${line} ${w}` : w;
+      if (font.widthOfTextAtSize(c, size) > W - 2 * M && line) {
+        flush();
+        line = w;
+      } else line = c;
+    }
+    flush();
+  };
+  write("CONFIDENTIAL - Personal Credit Authorization", 16, bold);
+  write("Contains Social Security numbers. Do not email, print or share. Use only to obtain the credit report.", 9, bold);
+  write(`Applicant: ${meta.business}${meta.suite ? ` - Suite ${meta.suite}` : ""}`, 10);
+  write(`Signed electronically ${etTime(meta.submittedAt)} from IP ${meta.ip}`, 9);
+  y -= 8;
+  people.forEach((p, i) => {
+    write(`PERSON ${i + 1}: ${p.name}`, 11, bold);
+    write(`Role: ${p.role}`);
+    write(`Date of birth: ${p.dob}`);
+    write(`Social Security number: ${fmtSsn(p.ssn)}`);
+    write(`Home address: ${p.homeAddress.replace(/\s*\n\s*/g, ", ")}`);
+    write(`Authorization: "${CREDIT_AUTH_TEXT}"`, 9);
+    write(`Signed electronically by: ${p.signature}`, 10, bold);
+    y -= 8;
+  });
+  return Buffer.from(await doc.save());
+}
+
 /** Readable PDF of the answers, saved next to the uploads (and readable by the app's AI extraction). */
-export async function applicationPdf(values: Record<string, string>, meta: { suite: string; submittedAt: string; ip: string; signedName: string; files: string[] }) {
+export async function applicationPdf(
+  values: Record<string, string>,
+  meta: { suite: string; submittedAt: string; ip: string; signedName: string; files: string[]; people?: Person[] },
+) {
   const doc = await PDFDocument.create();
   const helv = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -275,6 +384,17 @@ export async function applicationPdf(values: Record<string, string>, meta: { sui
       y = Math.min(y, after) - 2;
     }
   }
+  if (meta.people?.length) {
+    y -= 4;
+    write("OWNERS AND PERSONAL GUARANTORS - PERSONAL CREDIT AUTHORIZATION", 10, bold);
+    write(`Each person below signed this authorization: "${CREDIT_AUTH_TEXT}"`, 9);
+    write("Dates of birth and full Social Security numbers are kept in a separate confidential file.", 8);
+    meta.people.forEach((p, i) => {
+      write(`${i + 1}. ${p.name} - ${p.role}`, 10, bold);
+      write(`Home address: ${p.homeAddress.replace(/\s*\n\s*/g, ", ")}`, 9);
+      write(`SSN: ${maskSsn(p.ssn)}    Authorization signed electronically by: ${p.signature}`, 9);
+    });
+  }
   y -= 8;
   write("CERTIFICATION", 10, bold);
   write(CERTIFY_TEXT, 9);
@@ -294,6 +414,7 @@ export async function submitApplication(
   signedName: string,
   files: { name: string; data: Buffer }[],
   ip: string,
+  people: Person[] = [],
 ) {
   const now = new Date();
   const business = safeName(values.businessName || rec.prospect || "Applicant").slice(0, 80);
@@ -310,9 +431,19 @@ export async function submitApplication(
     saved.push(name);
   }
   const pdfName = `Tenant Application - ${business} - ${stamp}.pdf`;
-  await storage.upload(`${folder}/${pdfName}`, await applicationPdf(values, { suite, submittedAt: now.toISOString(), ip, signedName, files: saved }));
+  await storage.upload(`${folder}/${pdfName}`, await applicationPdf(values, { suite, submittedAt: now.toISOString(), ip, signedName, files: saved, people }));
 
-  rec.submissions.push({ at: now.toISOString(), folder, files: [pdfName, ...saved], businessName: values.businessName || "", ip, values, signedName });
+  // Full SSNs and dates of birth go only into a confidential PDF in the hidden data folder (never in emails or the folder above).
+  let creditAuthPath: string | undefined;
+  if (people.length) {
+    const dir = `${folderPath("pendingDeals")}/${META_FOLDER}/credit-authorizations`;
+    await storage.ensureFolder(dir);
+    creditAuthPath = `${dir}/CONFIDENTIAL - Credit Authorization - ${business}${suite ? ` - Unit ${suite}` : ""} - ${stamp} ${now.getTime() % 100000}.pdf`;
+    await storage.upload(creditAuthPath, await creditAuthPdf(people, { business: values.businessName || business, suite, submittedAt: now.toISOString(), ip }));
+  }
+  const peopleRec = people.map((p) => ({ name: p.name, role: p.role, homeAddress: p.homeAddress, ssnLast4: ssnLast4(p.ssn), signature: p.signature }));
+
+  rec.submissions.push({ at: now.toISOString(), folder, files: [pdfName, ...saved], businessName: values.businessName || "", ip, values, signedName, people: peopleRec, creditAuthPath });
   await saveLink(storage, rec);
 
   // Alert the broker on every submission.
@@ -328,7 +459,12 @@ export async function submitApplication(
       text:
         `A tenant application was just submitted.\n\n` +
         `Business: ${values.businessName}\nContact: ${values.contactName} (${values.contactTitle})\nEmail: ${values.email}\nPhone: ${values.phone}\n` +
-        `Suite: ${suite || "not specified"}\nUse: ${values.businessType}\nFiles: ${[pdfName, ...saved].join(", ")}\n\n` +
+        `Suite: ${suite || "not specified"}\nUse: ${values.businessType}\nFiles: ${[pdfName, ...saved].join(", ")}\n` +
+        (people.length
+          ? `Personal credit authorizations signed by: ${people.map((p) => `${p.name} (${p.role})`).join("; ")}\n` +
+            `Their dates of birth and Social Security numbers are in the confidential file ${creditAuthPath} (not in this email).\n`
+          : "") +
+        `\n` +
         `Saved in Egnyte: ${folder}${folderLink ? `\n${folderLink}` : ""}\n\nYou can pick these files in the app's New Lease wizard (Step 2) to pre-fill the lease.`,
     }).catch((e) => console.error("[apply] alert email failed:", (e as Error).message));
   }

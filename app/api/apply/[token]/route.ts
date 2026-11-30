@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { APP_FIELDS, CERTIFY_TEXT, fileKind, linkOpen, loadLink, submitApplication, UPLOAD_LIMITS } from "@/lib/applications";
+import { APP_FIELDS, CERTIFY_TEXT, CREDIT_AUTH_TEXT, fileKind, linkOpen, loadLink, MAX_PEOPLE, parsePeople, PERSON_ROLES, submitApplication, UPLOAD_LIMITS } from "@/lib/applications";
 import { clientIp, linkStorage, openLink } from "@/lib/links";
 import { publicError, PublicError } from "@/lib/publicRoute";
 
@@ -32,6 +32,9 @@ export async function GET(_req: Request, { params }: Ctx) {
       open: !!rec.open,
       fields: APP_FIELDS,
       certify: CERTIFY_TEXT,
+      creditAuth: CREDIT_AUTH_TEXT,
+      maxPeople: MAX_PEOPLE,
+      personRoles: PERSON_ROLES,
       limits: UPLOAD_LIMITS,
     });
   } catch (e) {
@@ -57,6 +60,8 @@ export async function POST(req: Request, { params }: Ctx) {
         values[f.key] = v;
       }
     if (values.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(values.email)) throw new PublicError("Please enter a valid email address.");
+    const { people, error: peopleError } = parsePeople((k) => String(fd.get(k) || ""));
+    if (peopleError) throw new PublicError(peopleError);
     const signedName = String(fd.get("signedName") || "").trim().slice(0, 120);
     if (fd.get("certify") !== "1" || !signedName) throw new PublicError("Please check the certification box and type your name to sign.");
 
@@ -73,7 +78,7 @@ export async function POST(req: Request, { params }: Ctx) {
     if (files.length > UPLOAD_LIMITS.maxFiles) throw new PublicError(`Please upload at most ${UPLOAD_LIMITS.maxFiles} files.`);
     if (total > UPLOAD_LIMITS.maxTotalMb * 1024 * 1024) throw new PublicError(`Uploads total more than ${UPLOAD_LIMITS.maxTotalMb} MB. Please send fewer or smaller files.`);
 
-    const r = await submitApplication(storage, rec, values, signedName, files, clientIp(req));
+    const r = await submitApplication(storage, rec, values, signedName, files, clientIp(req), people);
     return NextResponse.json({ ok: true, files: r.files.length });
   } catch (e) {
     return publicError(e);

@@ -21,8 +21,26 @@ interface Info {
   open: boolean;
   fields: { section: string; fields: FieldDef[] }[];
   certify: string;
+  creditAuth: string;
+  maxPeople: number;
+  personRoles: string[];
   limits: { maxFiles: number; maxFileMb: number; maxTotalMb: number; accept: string };
 }
+
+interface PersonVals {
+  name: string;
+  role: string;
+  dob: string;
+  address: string;
+  ssn: string;
+  auth: boolean;
+  signature: string;
+}
+const blankPerson = (): PersonVals => ({ name: "", role: "", dob: "", address: "", ssn: "", auth: false, signature: "" });
+const fmtSsn = (v: string) => {
+  const d = v.replace(/\D/g, "").slice(0, 9);
+  return d.length > 5 ? `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}` : d.length > 3 ? `${d.slice(0, 3)}-${d.slice(3)}` : d;
+};
 
 export function ApplyClient({ token }: { token: string }) {
   const url = `/api/apply/${token}`;
@@ -31,6 +49,9 @@ export function ApplyClient({ token }: { token: string }) {
   const [files, setFiles] = useState<File[]>([]);
   const [certify, setCertify] = useState(false);
   const [signedName, setSignedName] = useState("");
+  const [people, setPeople] = useState<PersonVals[]>([blankPerson()]);
+  const [showSsn, setShowSsn] = useState(false);
+  const setPerson = (i: number, patch: Partial<PersonVals>) => setPeople((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState(false);
@@ -76,6 +97,15 @@ export function ApplyClient({ token }: { token: string }) {
       for (const [k, v] of Object.entries(vals)) fd.set(k, v);
       fd.set("certify", certify ? "1" : "");
       fd.set("signedName", signedName);
+      people.forEach((p, i) => {
+        fd.set(`p${i}_name`, p.name);
+        fd.set(`p${i}_role`, p.role);
+        fd.set(`p${i}_dob`, p.dob);
+        fd.set(`p${i}_address`, p.address);
+        fd.set(`p${i}_ssn`, p.ssn);
+        fd.set(`p${i}_auth`, p.auth ? "1" : "");
+        fd.set(`p${i}_signature`, p.signature);
+      });
       for (const f of files) fd.append("files", f);
       const r = await fetch(url, { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
@@ -167,6 +197,94 @@ export function ApplyClient({ token }: { token: string }) {
             </div>
           </section>
         ))}
+
+        <section className="card p-5">
+          <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-stone-700">Owners and personal guarantors</h2>
+          <p className="mb-4 text-sm text-stone-600">
+            List each owner of the business and each proposed personal guarantor. <b>Each person must check and sign his or her own credit
+            authorization.</b> Social Security numbers and dates of birth are kept in a separate confidential file, used only to obtain the
+            credit report, and are never emailed.
+          </p>
+          <div className="space-y-5">
+            {people.map((p, i) => (
+              <div key={i} className="rounded-lg border border-stone-200 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-stone-700">Person {i + 1}</h3>
+                  {people.length > 1 && (
+                    <button type="button" className="text-xs text-stone-500 hover:text-red-700" onClick={() => setPeople(people.filter((_, j) => j !== i))}>
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="label">
+                      Full legal name<span className="text-red-600"> *</span>
+                    </span>
+                    <input className="input" required value={p.name} onChange={(e) => setPerson(i, { name: e.target.value })} />
+                  </label>
+                  <label className="block">
+                    <span className="label">
+                      Role<span className="text-red-600"> *</span>
+                    </span>
+                    <select className="input" required value={p.role} onChange={(e) => setPerson(i, { role: e.target.value })}>
+                      <option value="">Choose…</option>
+                      {info.personRoles.map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="label">
+                      Date of birth<span className="text-red-600"> *</span>
+                    </span>
+                    <input className="input" type="date" required autoComplete="off" value={p.dob} onChange={(e) => setPerson(i, { dob: e.target.value })} />
+                  </label>
+                  <label className="block">
+                    <span className="label">
+                      Social Security number<span className="text-red-600"> *</span>
+                    </span>
+                    <input
+                      className="input font-mono"
+                      type={showSsn ? "text" : "password"}
+                      inputMode="numeric"
+                      autoComplete="off"
+                      required
+                      placeholder="123-45-6789"
+                      value={p.ssn}
+                      onChange={(e) => setPerson(i, { ssn: fmtSsn(e.target.value) })}
+                    />
+                    <button type="button" className="mt-1 text-xs text-brand-600 hover:underline" onClick={() => setShowSsn(!showSsn)}>
+                      {showSsn ? "Hide" : "Show"} number
+                    </button>
+                  </label>
+                  <label className="block sm:col-span-2">
+                    <span className="label">
+                      Home address<span className="text-red-600"> *</span>
+                    </span>
+                    <textarea className="input min-h-16" required value={p.address} onChange={(e) => setPerson(i, { address: e.target.value })} />
+                  </label>
+                </div>
+                <label className="mt-4 flex gap-3 text-sm">
+                  <input type="checkbox" className="mt-1 accent-brand-600" checked={p.auth} onChange={(e) => setPerson(i, { auth: e.target.checked })} />
+                  <span>{info.creditAuth}</span>
+                </label>
+                <label className="mt-3 block max-w-sm">
+                  <span className="label">
+                    {p.name.trim() ? `${p.name.trim()}: type your full legal name to sign` : "Type your full legal name to sign"}
+                    <span className="text-red-600"> *</span>
+                  </span>
+                  <input className="input" required value={p.signature} onChange={(e) => setPerson(i, { signature: e.target.value })} />
+                </label>
+              </div>
+            ))}
+          </div>
+          {people.length < info.maxPeople && (
+            <button type="button" className="btn-secondary mt-4" onClick={() => setPeople([...people, blankPerson()])}>
+              + Add another owner or guarantor
+            </button>
+          )}
+        </section>
 
         <section className="card p-5">
           <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-stone-700">Documents</h2>
