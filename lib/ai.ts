@@ -120,30 +120,37 @@ export async function extractLeaseTerms(
 - If only monthly or only annual base rent is given, fill the one given.
 - If term is given in years, convert to months. If a commencement date and term are given but no termination date, leave termination_date empty.`;
 
-  const msg = await client.messages.create({
-    model: config.anthropic.model,
-    max_tokens: 4000,
-    tools: [
-      {
-        name: "record_lease_terms",
-        description: "Record the lease terms found in the documents. Omit any field that is not stated; never guess.",
-        input_schema: SCHEMA as unknown as Anthropic.Tool.InputSchema,
-      },
-    ],
-    tool_choice: { type: "tool", name: "record_lease_terms" },
-    messages: [
-      {
-        role: "user",
-        content: [
-          ...(await toBlocks(docs)),
-          {
-            type: "text",
-            text: `You extract commercial NNN lease terms for a broker. Today is ${ctx.today}.\n${guidance}\nDates must be YYYY-MM-DD. Money is a plain number of dollars. Call record_lease_terms once.`,
-          },
-        ],
-      },
-    ],
-  });
+  const content = [
+    ...(await toBlocks(docs)),
+    {
+      type: "text" as const,
+      text: `You extract commercial NNN lease terms for a broker. Today is ${ctx.today}.\n${guidance}\nDates must be YYYY-MM-DD. Money is a plain number of dollars. You must call the record_lease_terms tool exactly once and reply with nothing else.`,
+    },
+  ];
+  const tools = [
+    {
+      name: "record_lease_terms",
+      description: "Record the lease terms found in the documents. Omit any field that is not stated; never guess.",
+      input_schema: SCHEMA as unknown as Anthropic.Tool.InputSchema,
+    },
+  ];
+  const ask = (forced: boolean) =>
+    client.messages.create({
+      model: config.anthropic.model,
+      max_tokens: 4000,
+      tools,
+      tool_choice: forced ? { type: "tool", name: "record_lease_terms" } : { type: "auto" },
+      messages: [{ role: "user", content }],
+    });
+  // Newer models (e.g. Claude Sonnet 5.5) reject a forced tool_choice; fall back to "auto",
+  // where the prompt instructs the model to call the tool.
+  let msg: Anthropic.Message;
+  try {
+    msg = await ask(true);
+  } catch (e) {
+    if (!/tool_choice/i.test((e as Error).message)) throw e;
+    msg = await ask(false);
+  }
   const tool = msg.content.find((b) => b.type === "tool_use");
   if (!tool || tool.type !== "tool_use") throw new Error("The AI did not return structured terms.");
   return tool.input as Extracted;
