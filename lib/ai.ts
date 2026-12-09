@@ -155,3 +155,52 @@ export async function extractLeaseTerms(
   if (!tool || tool.type !== "tool_use") throw new Error("The AI did not return structured terms.");
   return tool.input as Extracted;
 }
+
+/** Call Claude with one tool and return its input (forced tool_choice, with "auto" fallback for newer models). */
+async function askForTool<T>(content: Anthropic.ContentBlockParam[], tool: Anthropic.Tool, maxTokens = 1000): Promise<T> {
+  if (!config.anthropic.apiKey) throw new StorageError("ANTHROPIC_API_KEY is not set.", 400);
+  const client = new Anthropic({ apiKey: config.anthropic.apiKey });
+  const ask = (forced: boolean) =>
+    client.messages.create({
+      model: config.anthropic.model,
+      max_tokens: maxTokens,
+      tools: [tool],
+      tool_choice: forced ? { type: "tool", name: tool.name } : { type: "auto" },
+      messages: [{ role: "user", content }],
+    });
+  let msg: Anthropic.Message;
+  try {
+    msg = await ask(true);
+  } catch (e) {
+    if (!/tool_choice/i.test((e as Error).message)) throw e;
+    msg = await ask(false);
+  }
+  const t = msg.content.find((b) => b.type === "tool_use");
+  if (!t || t.type !== "tool_use") throw new Error("The AI did not return a structured answer.");
+  return t.input as T;
+}
+
+/** Who is the tenant in this lease document, and which unit(s) does it lease? Used to catch misnamed files. */
+export async function identifyLeaseParties(doc: SourceDoc): Promise<{ tenant_legal_name?: string; units?: string[] }> {
+  const content = [
+    ...(await toBlocks([doc])),
+    {
+      type: "text" as const,
+      text:
+        "This is a commercial lease (or lease amendment). Identify the TENANT (lessee) named in the document and the suite/unit number(s) it leases. " +
+        "Ignore the landlord and any units mentioned only as a tenant's former or other location. Call the record_parties tool exactly once and reply with nothing else.",
+    },
+  ];
+  return askForTool(content, {
+    name: "record_parties",
+    description: "Record the tenant and leased unit(s). Omit a field if the document does not state it.",
+    input_schema: {
+      type: "object",
+      properties: {
+        tenant_legal_name: { type: "string", description: "Tenant's legal name exactly as written in the document." },
+        units: { type: "array", items: { type: "string" }, description: "Suite/unit numbers leased, e.g. [\"3512\"] or [\"3506\", \"3508A\"]." },
+      },
+      additionalProperties: false,
+    },
+  });
+}

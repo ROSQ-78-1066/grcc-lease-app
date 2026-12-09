@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { extractLeaseTerms, SourceDoc } from "@/lib/ai";
+import { identityWarning, parseLeaseFileName, unitsIn } from "@/lib/identity";
 import { config, folderPath, isInsideRoot } from "@/lib/config";
 import { safeName } from "@/lib/lease";
 import { withAuth } from "@/lib/session";
@@ -43,5 +44,23 @@ export const POST = withAuth(async (_s, storage, req) => {
     currentTenant,
     today: new Date().toISOString().slice(0, 10),
   });
-  return NextResponse.json({ extracted, savedUploads: saved, model: config.anthropic.model });
+  // Catch a lease saved under the wrong name/unit (e.g. another tenant's lease filed as "Unit 3512 - …").
+  const found = { tenant: extracted.tenant_legal_name, units: unitsIn(extracted.suite_number_mentioned) };
+  const warnings: string[] = [];
+  if (dealType === "renewal") {
+    for (const p of paths) {
+      const name = p.split("/").pop()!;
+      if (!/^unit\s/i.test(name)) continue;
+      const w = identityWarning(`The file "${name}"`, parseLeaseFileName(name), found);
+      if (w) warnings.push(w);
+    }
+    if (!warnings.length) {
+      const w = identityWarning(`The selected lease`, { tenant: currentTenant, units: unitsIn(suiteNumber) }, found);
+      if (w) warnings.push(`${w} (Master sheet: Unit ${suiteNumber}, ${currentTenant || "no tenant"}.)`);
+    }
+  } else if (found.units.length) {
+    const w = identityWarning(`The document`, { units: unitsIn(suiteNumber) }, { units: found.units });
+    if (w) warnings.push(`${w} Check that you picked the right LOI or application.`);
+  }
+  return NextResponse.json({ extracted, savedUploads: saved, model: config.anthropic.model, warnings });
 });

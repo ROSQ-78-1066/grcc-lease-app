@@ -36,6 +36,7 @@ interface Data {
 interface SyncResult {
   filed: { deal: string; to: string; emailed: string[] }[];
   skipped: { file: string; reason: string }[];
+  held?: { file: string; path: string; warning: string }[];
   errors: string[];
 }
 
@@ -67,11 +68,11 @@ export function Dashboard() {
   }, []);
   useEffect(load, [load]);
 
-  async function runSync() {
+  async function runSync(force?: string[]) {
     setSyncing(true);
     setSync(null);
     try {
-      setSync(await postJSON<SyncResult>("/api/sync", {}));
+      setSync(await postJSON<SyncResult>("/api/sync", force ? { force } : {}));
       load();
     } catch (e) {
       setErr((e as Error).message);
@@ -181,7 +182,7 @@ export function Dashboard() {
           <p className="text-sm text-stone-600">Drafts and LOIs saved to Egnyte, signing status, and executed copies.</p>
         </div>
         <div className="flex gap-2">
-          <button className="btn-secondary" disabled={syncing} onClick={runSync}>
+          <button className="btn-secondary" disabled={syncing} onClick={() => runSync()}>
             {syncing ? <Spinner /> : "↻"} File signed copies from Draft Leases
           </button>
           <Link href="/new" className="btn-primary">
@@ -203,9 +204,27 @@ export function Dashboard() {
           {data.signedWaiting.length} signed PDF{data.signedWaiting.length > 1 ? "s" : ""} in Draft Leases can be filed: {data.signedWaiting.join(", ")}. Use “File signed copies”.
         </Alert>
       )}
+      {sync && (sync.held?.length ?? 0) > 0 && (
+        <div className="mb-4 rounded-lg border-2 border-red-300 bg-red-50 p-4 text-sm text-red-900" role="alert">
+          <p className="font-semibold">⚠ Not filed: the lease inside doesn&apos;t match its file name</p>
+          {sync.held!.map((h) => (
+            <div key={h.path} className="mt-2">
+              <p>{h.warning}</p>
+              <p className="mt-1 text-red-800">
+                Rename the file in Draft Leases so it matches the tenant and unit in the lease, then click &ldquo;File signed copies&rdquo; again.
+                {" "}
+                <button className="font-semibold underline" disabled={syncing} onClick={() => runSync([h.path])}>
+                  File it anyway
+                </button>
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
       {sync && (
         <Alert tone={sync.errors.length ? "warn" : "success"}>
-          {sync.filed.length === 0 && sync.errors.length === 0 && "No new signed copies found in Draft Leases."}
+          {sync.filed.length === 0 && sync.errors.length === 0 && (sync.held?.length ?? 0) === 0 && "No new signed copies found in Draft Leases."}
+          {sync.filed.length === 0 && sync.errors.length === 0 && (sync.held?.length ?? 0) > 0 && "Nothing else to file."}
           {sync.filed.map((f) => (
             <div key={f.to}>
               ✓ Filed <b>{f.deal} - EXECUTED.pdf</b>

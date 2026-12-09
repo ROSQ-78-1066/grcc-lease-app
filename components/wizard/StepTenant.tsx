@@ -49,7 +49,7 @@ export function StepTenant({
   const [uploads, setUploads] = useState<File[]>([]);
   const [saveUploads, setSaveUploads] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ filled: string[]; notes: string[] } | null>(null);
+  const [result, setResult] = useState<{ filled: string[]; notes: string[]; warnings: string[] } | null>(null);
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -101,12 +101,12 @@ export function StepTenant({
       fd.set("currentTenant", suite.currentTenant);
       fd.set("saveUploads", String(saveUploads));
       uploads.forEach((u) => fd.append("files", u));
-      const r = await api<{ extracted: Extracted; savedUploads: string[] }>("/api/extract", { method: "POST", body: fd });
+      const r = await api<{ extracted: Extracted; savedUploads: string[]; warnings?: string[] }>("/api/extract", { method: "POST", body: fd });
       const base = { ...st.form };
       if (dealType === "renewal" && !base.tenantLegalName) base.tenantLegalName = suite.currentTenant;
       const out = applyExtraction(base, r.extracted, dealType);
       update({ form: out.form, aiNotes: out.notes });
-      setResult({ filled: out.filled, notes: out.notes });
+      setResult({ filled: out.filled, notes: out.notes, warnings: r.warnings ?? [] });
       if (r.savedUploads.length) setUploads([]);
     } catch (e) {
       setErr((e as Error).message);
@@ -234,6 +234,20 @@ export function StepTenant({
               "Extract terms with AI"
             )}
           </button>
+          {result && result.warnings.length > 0 && (
+            <div className="mt-4 rounded-lg border-2 border-red-300 bg-red-50 p-4 text-sm text-red-900" role="alert">
+              <p className="font-semibold">⚠ Check this document before using it</p>
+              {result.warnings.map((w, i) => (
+                <p key={i} className="mt-1">
+                  {w}
+                </p>
+              ))}
+              <p className="mt-2 text-red-800">
+                The fields below were filled from what the document actually says. If the file is misnamed, rename it in Egnyte (Current
+                Leases) so the file name matches the tenant in the lease.
+              </p>
+            </div>
+          )}
           {result && (
             <div className="mt-4 space-y-2">
               <Alert tone="success">
