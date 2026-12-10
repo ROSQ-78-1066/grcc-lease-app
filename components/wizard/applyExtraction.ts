@@ -56,6 +56,10 @@ export function applyExtraction(form: LeaseForm, x: Extracted, dealType: "renewa
       filled.push("Proposed rent");
     }
     if (x.security_deposit) notes.push(`Existing security deposit on file: $${money(x.security_deposit)}.`);
+    if (isDate(x.original_possession_date)) {
+      f.originalPossessionDate = x.original_possession_date!;
+      filled.push("Original move-in date");
+    }
   } else {
     set("effectiveDate", isDate(x.effective_date) ? x.effective_date : undefined, "Effective date");
     set("commencementDate", isDate(x.commencement_date) ? x.commencement_date : undefined, "Commencement date");

@@ -115,6 +115,11 @@ export function StepReview({ st, update, back, next }: { st: WizardState; update
             <Field label="Effective date">
               <input className="input" type="date" value={f.effectiveDate} onChange={(e) => set({ effectiveDate: e.target.value })} />
             </Field>
+            {f.dealType === "renewal" && (
+              <Field label="Original move-in date" hint="Existing tenant: printed on the Exhibit B renewal condition report">
+                <input className="input" type="date" value={f.originalPossessionDate || ""} onChange={(e) => set({ originalPossessionDate: e.target.value })} />
+              </Field>
+            )}
             <Field label="Commencement date">
               <input className="input" type="date" value={f.commencementDate} onChange={(e) => set({ commencementDate: e.target.value })} />
             </Field>
@@ -401,6 +406,12 @@ function Preview({ f }: { f: LeaseForm }) {
             <b>Guarantors:</b>{" "}
             {f.guarantorCount === 0 ? "None" : [f.guarantor1Name, f.guarantorCount > 1 ? f.guarantor2Name : ""].filter(Boolean).join(" & ") || "names missing"}
             {f.guarantorCount > 0 && " — full Guaranty paragraph on its own page"}
+          </div>
+          <div>
+            <b>Exhibit B:</b>{" "}
+            {f.dealType === "renewal"
+              ? `Condition Report at Lease Renewal (existing tenant${f.originalPossessionDate ? `, in possession since ${longDate(f.originalPossessionDate)}` : ""})`
+              : "Move-In Condition Report (new tenant)"}
           </div>
           {f.tenantIsIndividual && (
             <div>

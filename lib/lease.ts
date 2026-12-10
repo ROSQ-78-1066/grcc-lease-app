@@ -27,6 +27,8 @@ export interface Suite {
 
 export interface LeaseForm {
   dealType: "renewal" | "new";
+  /** Renewal only: date the tenant first took possession (any earlier lease). Printed on the Exhibit B renewal condition report. */
+  originalPossessionDate: string;
   template: TemplateKey;
   // Suite
   suiteNumber: string;
@@ -201,6 +203,7 @@ export function recalc(f: LeaseForm, changed?: "annual" | "monthly", depositTouc
 export function emptyForm(): LeaseForm {
   return {
     dealType: "new",
+    originalPossessionDate: "",
     template: "A",
     suiteNumber: "",
     buildingStreetNumber: "",
@@ -251,6 +254,9 @@ const BLANK_LINE = "______________________________________________________";
 export function mergeData(f: LeaseForm): Record<string, string | boolean> {
   return {
     EFFECTIVE_DATE: longDate(f.effectiveDate),
+    // Exhibit B: renewal condition report (Section 1.3, Tenant Already in Possession) instead of the move-in report
+    TENANT_IN_PLACE: f.dealType === "renewal",
+    ORIGINAL_POSSESSION_DATE: longDate(f.originalPossessionDate || "") || "______________",
     TERM_MONTHS: String(f.termMonths || ""),
     TERM_MONTHS_WORDS: f.termMonths ? numberToWords(f.termMonths) : "",
     FIRST_ESCALATION_DATE: longDate(f.firstEscalationDate),
