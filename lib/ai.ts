@@ -25,6 +25,7 @@ export interface Extracted {
   initial_annual_rent?: number;
   initial_monthly_rent?: number;
   current_final_year_annual_rent?: number;
+  original_possession_date?: string;
   escalation_rate_percent?: number;
   security_deposit?: number;
   free_rent_month?: number;
@@ -58,6 +59,7 @@ const SCHEMA = {
     initial_annual_rent: { type: "number", description: "First-year annual BASE rent in dollars (exclude NNN/additional rent)." },
     initial_monthly_rent: { type: "number", description: "First-year monthly BASE rent in dollars." },
     current_final_year_annual_rent: { type: "number", description: "For an existing lease being renewed: annual base rent in the lease's final year." },
+    original_possession_date: { type: "string", description: "For an existing lease being renewed: YYYY-MM-DD the tenant first took possession of the suite. Use the earliest commencement date stated (including any earlier lease it mentions)." },
     escalation_rate_percent: { type: "number", description: "Annual base-rent increase in percent, e.g. 3 for 3%." },
     security_deposit: { type: "number" },
     free_rent_month: { type: "integer", description: "If one month of free BASE rent is offered: which full month of the term (e.g. 2 for the second month). 0 if none." },
@@ -114,6 +116,7 @@ export async function extractLeaseTerms(
 - Extract tenant identity, notice address, email, signer and guarantors from the existing lease.
 - Put the existing lease's termination date in termination_date, its term in term_months, and its final-year annual base rent in current_final_year_annual_rent.
 - Report the existing escalation rate and security deposit.
+- Put the date the tenant first took possession in original_possession_date (the existing lease's commencement date, or an earlier date if the lease says the tenant occupied the suite under a prior lease).
 - Leave commencement_date, effective_date, initial_annual_rent empty; the app proposes renewal terms from these values.`
       : `These documents are a Letter of Intent and/or Tenant Application for a NEW lease of suite ${ctx.suiteNumber}.
 - Extract the proposed lease terms. If documents conflict, prefer the LOI for economic terms and the application for tenant identity/contact details, and mention the conflict in notes.
