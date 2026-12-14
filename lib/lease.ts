@@ -29,6 +29,10 @@ export interface LeaseForm {
   dealType: "renewal" | "new";
   /** Renewal only: date the tenant first took possession (any earlier lease). Printed on the Exhibit B renewal condition report. */
   originalPossessionDate: string;
+  /** Renewal only: security deposit Landlord already holds under the prior lease (null = not entered yet). */
+  depositHeld?: number | null;
+  /** Where depositHeld came from, e.g. "Bradley rent roll (GRCC_RentRoll12_14_2026.xlsx)". */
+  depositHeldSource?: string;
   template: TemplateKey;
   // Suite
   suiteNumber: string;
@@ -204,6 +208,8 @@ export function emptyForm(): LeaseForm {
   return {
     dealType: "new",
     originalPossessionDate: "",
+    depositHeld: null,
+    depositHeldSource: "",
     template: "A",
     suiteNumber: "",
     buildingStreetNumber: "",
@@ -292,8 +298,8 @@ export function mergeData(f: LeaseForm): Record<string, string | boolean> {
     HAS_RENEWAL_OPTION: !!f.hasRenewalOption,
     RENEWAL_YEARS: String(f.renewalYears || ""),
     RENEWAL_START_DATE: longDate(f.renewalStartDate),
-    HAS_CUSTOM_PROVISIONS: !!f.customProvisions.trim(),
-    CUSTOM_PROVISIONS: f.customProvisions.trim(),
+    HAS_CUSTOM_PROVISIONS: !!allCustomProvisions(f),
+    CUSTOM_PROVISIONS: allCustomProvisions(f),
     HAS_GUARANTORS: f.guarantorCount > 0,
     GUARANTOR_1_NAME: f.guarantor1Name,
     GUARANTOR_1_ADDRESS: (f.guarantor1Address || "").trim() || BLANK_LINE,
@@ -301,6 +307,46 @@ export function mergeData(f: LeaseForm): Record<string, string | boolean> {
     GUARANTOR_2_NAME: f.guarantor2Name,
     GUARANTOR_2_ADDRESS: (f.guarantor2Address || "").trim() || BLANK_LINE,
   };
+}
+
+// ---------- tenant already in place (renewals) ----------
+export function hasDepositHeld(f: Pick<LeaseForm, "depositHeld">): boolean {
+  return typeof f.depositHeld === "number" && Number.isFinite(f.depositHeld);
+}
+
+/** Deposit top-off for a tenant already in place: what they still owe (0 if Landlord already holds enough). */
+export function depositTopOff(f: Pick<LeaseForm, "dealType" | "depositHeld" | "securityDeposit">) {
+  const held = hasDepositHeld(f) ? round2(f.depositHeld as number) : 0;
+  const required = round2(f.securityDeposit);
+  return { held, required, due: Math.max(0, round2(required - held)), excess: Math.max(0, round2(held - required)) };
+}
+
+/**
+ * Renewal of a tenant already in possession: overrides the "pay deposit + first month at signing / before keys"
+ * wording of Sections 4(e) and 7.1. (Condition and prior-lease survival are already in Section 1.3 and Exhibit B.)
+ */
+export function inPlaceProvision(f: LeaseForm): string {
+  if (f.dealType !== "renewal" || !f.commencementDate) return "";
+  const start = longDate(f.commencementDate);
+  const priorEnd = longDate(addDays(f.commencementDate, -1));
+  const { held, required, due, excess } = depositTopOff(f);
+  let deposit: string;
+  if (held <= 0)
+    deposit = `(i) Landlord holds no security deposit under the prior lease, and Tenant shall pay the Security Deposit of $${money(required)} on or before signing this Lease`;
+  else if (due > 0)
+    deposit = `(i) Landlord currently holds $${money(held)} as Tenant’s security deposit under the prior lease, which shall be held under this Lease as part of the Security Deposit, and on or before signing this Lease Tenant shall pay Landlord the difference of $${money(due)}, so that the total Security Deposit held equals $${money(required)}`;
+  else
+    deposit = `(i) Landlord currently holds $${money(held)} as Tenant’s security deposit under the prior lease, which shall be held in full as the Security Deposit under this Lease, and no additional deposit is due${excess > 0 ? `; the amount held exceeds the Security Deposit stated in Section 7.1 by $${money(excess)}, and Landlord shall hold that excess as part of the Security Deposit` : ""}`;
+  return (
+    `Tenant Already in Possession – Security Deposit and First Payment. Notwithstanding Sections 4(e) and 7.1, because Tenant is already in possession of the Leased Premises: ` +
+    `${deposit}; (ii) the first Total Monthly Payment under this Lease is due on ${start}, rather than at signing, and Tenant shall continue to pay all Rent due under the prior lease through ${priorEnd}; and ` +
+    `(iii) the “Total Due Before Possession” provision of Section 4(e) does not apply. Tenant’s failure to pay any amount due under clause (i) when due is an Event of Default.`
+  );
+}
+
+/** What prints in SPECIAL / CUSTOM PROVISIONS: the automatic in-place paragraph, then the broker's own text. */
+export function allCustomProvisions(f: LeaseForm): string {
+  return [inPlaceProvision(f), (f.customProvisions || "").trim()].filter(Boolean).join("\n\n");
 }
 
 const ORD_WORDS = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth"];

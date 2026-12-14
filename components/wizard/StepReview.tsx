@@ -1,6 +1,6 @@
 "use client";
-import { ReactNode } from "react";
-import { addDays, anniversaryFor, escalationDates, firstEscalationFor, freeRentMonthLabel, isMidMonth, LeaseForm, possessionBreakdown, longDate, money, numberToWords, plainNumber, recalc, terminationFor } from "@/lib/lease";
+import { ReactNode, useEffect, useState } from "react";
+import { addDays, allCustomProvisions, anniversaryFor, depositTopOff, hasDepositHeld, escalationDates, firstEscalationFor, freeRentMonthLabel, isMidMonth, LeaseForm, possessionBreakdown, longDate, money, numberToWords, plainNumber, recalc, terminationFor } from "@/lib/lease";
 import { Alert, Field, Section, TemplateBadge, Toggle } from "../ui";
 import type { Touched, WizardState } from "./Wizard";
 
@@ -24,6 +24,29 @@ export function StepReview({ st, update, back, next }: { st: WizardState; update
   }
 
   const num = (v: string) => (v === "" ? 0 : Number(v));
+  const renewal = f.dealType === "renewal";
+  const topOff = depositTopOff(f);
+
+  // Renewal: look up the deposit Landlord already holds in Bradley's latest rent roll (CONFIG/Rent Roll).
+  const [rr, setRr] = useState<{ fileName?: string; asOf?: string; tenant?: string; deposit?: number; found?: boolean; message?: string } | null>(null);
+  useEffect(() => {
+    if (!renewal || !f.suiteNumber) return;
+    let live = true;
+    fetch(`/api/deposits?suite=${encodeURIComponent(f.suiteNumber)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!live) return;
+        setRr(d);
+        if (d.found && !hasDepositHeld(f) && d.deposit > 0)
+          set({ depositHeld: d.deposit, depositHeldSource: `Rent roll${d.asOf ? ` as of ${d.asOf}` : ""} (${d.fileName})` });
+      })
+      .catch(() => live && setRr({ found: false, message: "Could not read the rent roll" }));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renewal, f.suiteNumber]);
+
   const escDates = escalationDates(f.firstEscalationDate, f.terminationDate);
 
   return (
@@ -173,14 +196,63 @@ export function StepReview({ st, update, back, next }: { st: WizardState; update
             <Field label="Security deposit ($)" hint={t.securityDeposit ? <ResetLink onClick={() => resetTouched("securityDeposit")} /> : "Defaults to one total monthly payment"}>
               <input className="input" type="number" step="0.01" value={f.securityDeposit || ""} onChange={(e) => set({ securityDeposit: num(e.target.value) }, "securityDeposit")} />
             </Field>
-            <Field
-              label="Total due before possession"
-              hint={`Deposit + first full month${possessionBreakdown(f).prorated ? ` + prorated partial month $${money(possessionBreakdown(f).prorated)}` : ""} — Section 4(e)`}
-            >
-              <input className="input bg-stone-50 font-semibold" readOnly value={`$${money(possessionBreakdown(f).total)}`} />
-            </Field>
+            {!renewal && (
+              <Field
+                label="Total due before possession"
+                hint={`Deposit + first full month${possessionBreakdown(f).prorated ? ` + prorated partial month $${money(possessionBreakdown(f).prorated)}` : ""} — Section 4(e)`}
+              >
+                <input className="input bg-stone-50 font-semibold" readOnly value={`$${money(possessionBreakdown(f).total)}`} />
+              </Field>
+            )}
           </div>
         </Section>
+
+        {renewal && (
+          <Section title="Tenant already in place — deposit top-off">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field
+                label="Deposit Landlord holds now ($)"
+                hint={
+                  f.depositHeldSource
+                    ? f.depositHeldSource
+                    : rr?.found
+                      ? `Rent roll shows $${money(rr.deposit || 0)} for ${rr.tenant || "this unit"} — confirm with Bradley`
+                      : rr
+                        ? rr.message || "Unit not on the rent roll — enter what Bradley holds"
+                        : "Looking up the rent roll…"
+                }
+              >
+                <input
+                  className="input"
+                  type="number"
+                  step="0.01"
+                  onWheel={(e) => (e.target as HTMLInputElement).blur()}
+                  value={hasDepositHeld(f) ? String(f.depositHeld) : ""}
+                  onChange={(e) => set({ depositHeld: e.target.value === "" ? null : Number(e.target.value), depositHeldSource: "Entered by broker" })}
+                />
+              </Field>
+              <Field label="New Security Deposit (Section 7.1)" hint="From the Security deposit field above">
+                <input className="input bg-stone-50" readOnly value={`$${money(topOff.required)}`} />
+              </Field>
+              <Field label="Top-off check due at signing" hint={topOff.excess > 0 ? `Landlord already holds $${money(topOff.excess)} more than required — kept as deposit` : "New deposit − deposit held"}>
+                <input className="input bg-stone-50 font-semibold" readOnly value={hasDepositHeld(f) ? `$${money(topOff.due)}` : "—"} />
+              </Field>
+            </div>
+            {rr?.found && rr.tenant && hasDepositHeld(f) && f.depositHeldSource?.startsWith("Rent roll") && (
+              <p className="mt-2 text-xs text-stone-500">Rent roll tenant for this unit: {rr.tenant}.</p>
+            )}
+            {!hasDepositHeld(f) && (
+              <Alert tone="warn">
+                Enter the deposit Landlord currently holds. Until you do, the lease will say Landlord holds no deposit and the full ${money(topOff.required)} is due at signing.
+              </Alert>
+            )}
+            <p className="mt-3 text-sm text-stone-600">
+              The lease automatically gets a special provision overriding Sections 4(e) and 7.1: the deposit already held carries over, the tenant pays only the top-off at signing,
+              the first payment under the new lease is due on the commencement date (not at signing), and prior-lease rent stays due until then. The condition wording is already in
+              Section 1.3 and Exhibit B Form 2 (Condition Report at Lease Renewal).
+            </p>
+          </Section>
+        )}
 
         <Section title="Options">
           <div className="space-y-5">
@@ -252,7 +324,7 @@ export function StepReview({ st, update, back, next }: { st: WizardState; update
         <Section title="Special / custom provisions">
           <textarea
             className="input min-h-36 font-[inherit] leading-relaxed"
-            placeholder="Optional. Anything typed here becomes numbered section “SPECIAL / CUSTOM PROVISIONS” before the signatures. Each new line stays a new line."
+            placeholder={renewal ? "Optional. The tenant-in-place deposit provision is added automatically ahead of anything typed here. Each new line stays a new line." : "Optional. Anything typed here becomes numbered section “SPECIAL / CUSTOM PROVISIONS” before the signatures. Each new line stays a new line."}
             value={f.customProvisions}
             onChange={(e) => set({ customProvisions: e.target.value })}
           />
@@ -368,6 +440,11 @@ function Preview({ f }: { f: LeaseForm }) {
           {plainNumber(f.rentableSqFt)} sq ft, <V>${money(f.rentableSqFt * f.nnnRate)}</V> annually, or <V>${money(f.estimatedMonthlyAdditionalRent)}</V> per month.{" "}
           <b>Total initial monthly payment</b> <V>${money(f.totalInitialMonthlyPayment)}</V> per month to start — the first payment is due at signing.
         </p>
+        {f.dealType === "renewal" ? (
+          <p className="mt-3">
+            <b>4(e) Total Due Before Possession.</b> Does not apply — tenant already in place; first payment due <V>{longDate(f.commencementDate)}</V>.
+          </p>
+        ) : (
         <p className="mt-3">
           <b>4(e) Total Due Before Possession.</b> <V>${money(possessionBreakdown(f).total)}</V> in cleared funds before keys: deposit{" "}
           <V>${money(possessionBreakdown(f).deposit)}</V> + first full month <V>${money(possessionBreakdown(f).firstMonth)}</V>
@@ -379,6 +456,7 @@ function Preview({ f }: { f: LeaseForm }) {
           )}
           .
         </p>
+        )}
         {f.hasFreeRent && (
           <p className="mt-3">
             <b>4(g) Base Rent Abatement.</b> Base Rent for full month <V>{f.freeRentMonth}</V> (<V>{freeRentMonthLabel(f)}</V>) is abated —{" "}
@@ -386,11 +464,18 @@ function Preview({ f }: { f: LeaseForm }) {
           </p>
         )}
         <p className="mt-3">
-          <b>7.1 Security Deposit.</b> <V>${money(f.securityDeposit)}</V>, due at signing with the first total monthly payment.
+          <b>7.1 Security Deposit.</b> <V>${money(f.securityDeposit)}</V>
+          {f.dealType === "renewal" ? (
+            <>
+              {" "}— tenant in place: top-off <V>${money(depositTopOff(f).due)}</V> due at signing (see special provision).
+            </>
+          ) : (
+            ", due at signing with the first total monthly payment."
+          )}
         </p>
-        {f.customProvisions.trim() && (
+        {allCustomProvisions(f) && (
           <p className="mt-3 whitespace-pre-wrap">
-            <b>Special / Custom Provisions.</b> <V>{f.customProvisions.trim()}</V>
+            <b>Special / Custom Provisions.</b> <V>{allCustomProvisions(f)}</V>
           </p>
         )}
         <div className="mt-4 border-t border-stone-200 pt-3 font-sans text-xs text-stone-600">
