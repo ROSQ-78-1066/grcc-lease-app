@@ -172,11 +172,14 @@ export function StepReview({ st, update, back, next }: { st: WizardState; update
 
         <Section title="Rent & NNN">
           <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Base rent ($ / sq ft / yr)" hint={f.rentableSqFt ? `× ${plainNumber(f.rentableSqFt)} sq ft = annual rent (edit any rent box)` : "Enter the suite’s sq ft first"}>
+              <RatePerSqFt annual={f.initialAnnualRent} sqft={f.rentableSqFt} onRate={(r) => set({ initialAnnualRent: Math.round(r * f.rentableSqFt * 100) / 100 }, undefined, "annual")} />
+            </Field>
             <Field label="Initial annual base rent ($)">
-              <input className="input" type="number" step="0.01" value={f.initialAnnualRent || ""} onChange={(e) => set({ initialAnnualRent: num(e.target.value) }, undefined, "annual")} />
+              <input className="input" type="number" step="0.01" onWheel={(e) => (e.target as HTMLInputElement).blur()} value={f.initialAnnualRent || ""} onChange={(e) => set({ initialAnnualRent: num(e.target.value) }, undefined, "annual")} />
             </Field>
             <Field label="Initial monthly base rent ($)" hint="= annual ÷ 12 (edit either one)">
-              <input className="input" type="number" step="0.01" value={f.initialMonthlyRent || ""} onChange={(e) => set({ initialMonthlyRent: num(e.target.value) }, undefined, "monthly")} />
+              <input className="input" type="number" step="0.01" onWheel={(e) => (e.target as HTMLInputElement).blur()} value={f.initialMonthlyRent || ""} onChange={(e) => set({ initialMonthlyRent: num(e.target.value) }, undefined, "monthly")} />
             </Field>
             <Field
               label={f.escalationType === "cpi" ? "Minimum annual increase (%)" : "Annual escalation (%)"}
@@ -385,6 +388,28 @@ function ResetLink({ onClick }: { onClick: () => void }) {
 }
 
 /** Live preview of the key clauses with the current values highlighted. */
+/** $/sq ft/yr box: typing a rate sets the annual rent; otherwise it shows the rate implied by the annual rent. */
+function RatePerSqFt({ annual, sqft, onRate }: { annual: number; sqft: number; onRate: (rate: number) => void }) {
+  const implied = sqft && annual ? (annual / sqft).toFixed(2) : "";
+  const [text, setText] = useState<string | null>(null); // non-null while the user is typing here
+  return (
+    <input
+      className="input"
+      type="number"
+      step="0.01"
+      disabled={!sqft}
+      onWheel={(e) => (e.target as HTMLInputElement).blur()}
+      value={text ?? implied}
+      onFocus={() => setText(implied)}
+      onBlur={() => setText(null)}
+      onChange={(e) => {
+        setText(e.target.value);
+        if (e.target.value !== "" && !isNaN(Number(e.target.value))) onRate(Number(e.target.value));
+      }}
+    />
+  );
+}
+
 function Preview({ f }: { f: LeaseForm }) {
   const escDates = escalationDates(f.firstEscalationDate, f.terminationDate);
   const V = ({ children }: { children: ReactNode }) => {
@@ -440,7 +465,8 @@ function Preview({ f }: { f: LeaseForm }) {
           Base Rent plus all Additional Rent).
         </p>
         <p className="mt-3">
-          <b>4. Rent.</b> Annual Base Rent <V>${money(f.initialAnnualRent)}</V>, payable <V>${money(f.initialMonthlyRent)}</V> monthly
+          <b>4. Rent.</b> Annual Base Rent <V>${money(f.initialAnnualRent)}</V>
+          {f.rentableSqFt > 0 && f.initialAnnualRent > 0 && <> (${(f.initialAnnualRent / f.rentableSqFt).toFixed(2)}/sq ft/yr)</>}, payable <V>${money(f.initialMonthlyRent)}</V> monthly
           {escDates.length === 0 ? ", fixed for the Term (holdover: 150% of Base Rent plus Additional Rent)." : (
             <>
               , increasing {f.escalationType === "cpi" ? <>by the greater of <V>{plainNumber(f.escalationRate)}%</V> or the CPI increase (CPI-U, All items, unadjusted 12 months, as announced the month before)</> : <V>{plainNumber(f.escalationRate)}%</V>}{" "}
