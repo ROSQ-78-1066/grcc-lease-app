@@ -27,6 +27,7 @@ export interface Extracted {
   current_final_year_annual_rent?: number;
   original_possession_date?: string;
   escalation_rate_percent?: number;
+  escalation_is_cpi?: boolean;
   security_deposit?: number;
   free_rent_month?: number;
   has_renewal_option?: boolean;
@@ -60,7 +61,8 @@ const SCHEMA = {
     initial_monthly_rent: { type: "number", description: "First-year monthly BASE rent in dollars." },
     current_final_year_annual_rent: { type: "number", description: "For an existing lease being renewed: annual base rent in the lease's final year." },
     original_possession_date: { type: "string", description: "For an existing lease being renewed: YYYY-MM-DD the tenant first took possession of the suite. Use the earliest commencement date stated (including any earlier lease it mentions)." },
-    escalation_rate_percent: { type: "number", description: "Annual base-rent increase in percent, e.g. 3 for 3%." },
+    escalation_rate_percent: { type: "number", description: "Annual base-rent increase in percent, e.g. 3 for 3%. If the increase is the greater of a minimum % or the CPI, put the minimum %." },
+    escalation_is_cpi: { type: "boolean", description: "True if the annual increase is the greater of a minimum percentage or the Consumer Price Index (CPI) increase; false for a flat percentage." },
     security_deposit: { type: "number" },
     free_rent_month: { type: "integer", description: "If one month of free BASE rent is offered: which full month of the term (e.g. 2 for the second month). 0 if none." },
     has_renewal_option: { type: "boolean" },

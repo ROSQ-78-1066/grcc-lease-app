@@ -63,6 +63,8 @@ export interface LeaseForm {
   initialAnnualRent: number;
   initialMonthlyRent: number;
   escalationRate: number; // percent
+  /** Section 5 wording: flat % each Anniversary Date, or the greater of that % (minimum) and the CPI increase. */
+  escalationType?: "flat" | "cpi";
   nnnRate: number; // $/sq ft/yr
   nnnYear: number; // calendar year the NNN estimate applies to
   estimatedMonthlyAdditionalRent: number;
@@ -235,6 +237,7 @@ export function emptyForm(): LeaseForm {
     initialAnnualRent: 0,
     initialMonthlyRent: 0,
     escalationRate: 3,
+    escalationType: "flat",
     nnnRate: 2.65,
     nnnYear: new Date().getFullYear(),
     estimatedMonthlyAdditionalRent: 0,
@@ -397,6 +400,8 @@ function escalationTags(f: LeaseForm) {
     ESC_NONE: dates.length === 0,
     ESC_ONE: dates.length === 1,
     ESC_MULTI: dates.length > 1,
+    // Section 5 option B: greater of the minimum % or the CPI increase
+    ESC_CPI: dates.length > 0 && f.escalationType === "cpi",
     LAST_ESCALATION_DATE: dates.length ? longDate(dates[dates.length - 1]) : "",
   };
 }

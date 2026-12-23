@@ -27,6 +27,10 @@ export function applyExtraction(form: LeaseForm, x: Extracted, dealType: "renewa
   }
   set("tenantBrokerEmail", x.tenant_broker_email?.trim(), "Tenant broker email");
   set("escalationRate", x.escalation_rate_percent, "Escalation");
+  if (x.escalation_is_cpi) {
+    f.escalationType = "cpi";
+    filled.push("Escalation type (minimum % or CPI)");
+  }
 
   const g = (x.guarantor_names || []).map((s) => s.trim()).filter(Boolean).slice(0, 2);
   if (g.length) {

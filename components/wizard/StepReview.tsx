@@ -178,8 +178,17 @@ export function StepReview({ st, update, back, next }: { st: WizardState; update
             <Field label="Initial monthly base rent ($)" hint="= annual ÷ 12 (edit either one)">
               <input className="input" type="number" step="0.01" value={f.initialMonthlyRent || ""} onChange={(e) => set({ initialMonthlyRent: num(e.target.value) }, undefined, "monthly")} />
             </Field>
-            <Field label="Annual escalation (%)" hint={escDates.length === 0 ? "Not used — no increase falls within the Term" : undefined}>
-              <input className="input" type="number" step="0.1" value={f.escalationRate} onChange={(e) => set({ escalationRate: num(e.target.value) })} />
+            <Field
+              label={f.escalationType === "cpi" ? "Minimum annual increase (%)" : "Annual escalation (%)"}
+              hint={escDates.length === 0 ? "Not used — no increase falls within the Term" : f.escalationType === "cpi" ? "Rent rises by this % or the CPI, whichever is greater" : undefined}
+            >
+              <input className="input" type="number" step="0.1" onWheel={(e) => (e.target as HTMLInputElement).blur()} value={f.escalationRate} onChange={(e) => set({ escalationRate: num(e.target.value) })} />
+            </Field>
+            <Field label="Increase type (Section 5)">
+              <select className="input" value={f.escalationType || "flat"} onChange={(e) => set({ escalationType: e.target.value as "flat" | "cpi" })}>
+                <option value="flat">A — Flat increase at {plainNumber(f.escalationRate)}%</option>
+                <option value="cpi">B — Greater of {plainNumber(f.escalationRate)}% minimum or CPI</option>
+              </select>
             </Field>
             <Field label="NNN estimate year" hint="Printed as “For calendar year …”">
               <input className="input" type="number" value={f.nnnYear || ""} onChange={(e) => set({ nnnYear: num(e.target.value) })} />
@@ -434,7 +443,9 @@ function Preview({ f }: { f: LeaseForm }) {
           <b>4. Rent.</b> Annual Base Rent <V>${money(f.initialAnnualRent)}</V>, payable <V>${money(f.initialMonthlyRent)}</V> monthly
           {escDates.length === 0 ? ", fixed for the Term (holdover: 150% of Base Rent plus Additional Rent)." : (
             <>
-              , increasing <V>{plainNumber(f.escalationRate)}%</V> {escDates.length === 1 ? "on the Anniversary Date" : "each Anniversary Date"}.
+              , increasing {f.escalationType === "cpi" ? <>by the greater of <V>{plainNumber(f.escalationRate)}%</V> or the CPI increase (CPI-U, All items, unadjusted 12 months, as announced the month before)</> : <V>{plainNumber(f.escalationRate)}%</V>}{" "}
+              {escDates.length === 1 ? "on the Anniversary Date" : "each Anniversary Date"}
+              {f.escalationType === "cpi" && "; Tenant pays at least the minimum automatically, any CPI excess retroactively within 30 days of Landlord’s notice"}.
             </>
           )} Additional Rent for calendar year <V>{f.nnnYear}</V> is estimated at <V>${money(f.nnnRate)}</V>/sq ft/yr: for{" "}
           {plainNumber(f.rentableSqFt)} sq ft, <V>${money(f.rentableSqFt * f.nnnRate)}</V> annually, or <V>${money(f.estimatedMonthlyAdditionalRent)}</V> per month.{" "}
