@@ -81,7 +81,7 @@ PDFs (including scans), Word files and photos are sent to Claude as they are. Cl
 
 Email is needed for signing links and one-time codes, application alerts, and the automatic executed-copy email. Without it, the app shows each link for you to copy and send, and signers aren't asked for a code.
 
-Draft-review emails go to the people you tick (Tenant, Tenant's broker, the Landlord if `LANDLORD_REVIEW_EMAIL` is set, or anyone else); the signed-in broker is copied. Property management (`PROPERTY_MANAGER_EMAILS`, default Sally Tucker and Caryn Bix) receives fully executed leases only, never drafts.
+Draft-review emails go to the people you tick (the listing broker, `LISTING_BROKER_EMAIL`, default Lane Wells, pre-ticked; Tenant, Tenant's broker, the Landlord if `LANDLORD_REVIEW_EMAIL` is set, or anyone else); the signed-in broker is copied. Property management (`PROPERTY_MANAGER_EMAILS`, default Sally Tucker and Caryn Bix) receives fully executed leases only, never drafts.
 
 ---
 

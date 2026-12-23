@@ -52,6 +52,9 @@ export const config = {
     defaultNnnRate: Number(env("DEFAULT_NNN_RATE", "2.65")),
     /** Landlord's address offered on the "Email draft for review" screen (optional). */
     landlordReviewEmail: env("LANDLORD_REVIEW_EMAIL"),
+    /** Listing broker offered first (and pre-ticked) on the "Email draft for review" screen. Blank email hides it. */
+    listingBrokerName: env("LISTING_BROKER_NAME", "Lane Wells (Advantage CRE)"),
+    listingBrokerEmail: env("LISTING_BROKER_EMAIL", "lane.wells@advantagecre.com"),
     landlordSignerName: env("LANDLORD_SIGNER_NAME"),
     landlordSignerTitle: env("LANDLORD_SIGNER_TITLE"),
     /** Default email for the Landlord signer in "Send for signature". */

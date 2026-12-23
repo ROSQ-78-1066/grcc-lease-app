@@ -25,6 +25,7 @@ export const GET = withAuth(async (session, _storage, req) => {
       webhookSecret: !!config.webhookSecret,
     },
     landlordEmail: config.lease.landlordReviewEmail,
+    listingBroker: config.lease.listingBrokerEmail ? { name: config.lease.listingBrokerName, email: config.lease.listingBrokerEmail } : null,
     landlordSignerEmail: config.lease.landlordSignerEmail,
     propertyManagerEmails: config.lease.propertyManagerEmails,
     token: showToken ? session.token : undefined,

@@ -19,6 +19,7 @@ interface Me {
   checks: { email: boolean };
   landlordEmail: string;
   propertyManagerEmails: string[];
+  listingBroker?: { name: string; email: string } | null;
   demoMode: boolean;
 }
 
@@ -268,12 +269,15 @@ export function StepFinish({ st, update, back }: { st: WizardState; update: (p: 
 function EmailPanel({ res, st, me }: { res: GenResult; st: WizardState; me: Me | null }) {
   const f = st.form;
   const landlord = me?.landlordEmail || st.landlordEmail;
+  const lb = me?.listingBroker;
   const options = [
+    ...(lb?.email ? [{ key: "listing", label: `${lb.name} (${lb.email})`, email: lb.email }] : []),
     ...(landlord ? [{ key: "landlord", label: `Landlord (${landlord})`, email: landlord }] : []),
     { key: "tenant", label: `Tenant${f.tenantEmail ? ` (${f.tenantEmail})` : " — no email on file"}`, email: f.tenantEmail },
     { key: "broker", label: `Tenant's broker${f.tenantBrokerEmail ? ` (${f.tenantBrokerEmail})` : " — no email on file"}`, email: f.tenantBrokerEmail },
   ];
-  const [pick, setPick] = useState<Record<string, boolean>>({});
+  const [pick, setPick] = useState<Record<string, boolean>>({ listing: true });
+  const [attach, setAttach] = useState<"pdf" | "both">("pdf");
   const [other, setOther] = useState("");
   const [subject, setSubject] = useState(`Draft Lease for Review – Unit ${f.suiteNumber} – ${f.tenantLegalName}`);
   const [message, setMessage] = useState(
@@ -288,7 +292,7 @@ function EmailPanel({ res, st, me }: { res: GenResult; st: WizardState; me: Me |
     setBusy(true);
     setMsg(null);
     try {
-      await postJSON("/api/email", { key: res.key, to, subject, message, attach: "pdf" });
+      await postJSON("/api/email", { key: res.key, to, subject, message, attach });
       setMsg({ tone: "success", text: `Sent to ${to.join(", ")}` });
     } catch (e) {
       setMsg({ tone: "error", text: (e as Error).message });
@@ -312,11 +316,18 @@ function EmailPanel({ res, st, me }: { res: GenResult; st: WizardState; me: Me |
         ))}
         <input className="input" placeholder="Other emails (comma separated)" value={other} onChange={(e) => setOther(e.target.value)} />
       </div>
+      <label className="flex items-center gap-2 text-sm">
+        <span className="text-stone-600">Attach:</span>
+        <select className="input w-auto py-1" value={attach} onChange={(e) => setAttach(e.target.value as "pdf" | "both")}>
+          <option value="pdf">PDF</option>
+          <option value="both">PDF + Word (.docx)</option>
+        </select>
+      </label>
       <input className="input" value={subject} onChange={(e) => setSubject(e.target.value)} />
       <textarea className="input min-h-28" value={message} onChange={(e) => setMessage(e.target.value)} />
       {canSend ? (
         <button className="btn-primary w-full" disabled={busy || !to.length} onClick={send}>
-          {busy && <Spinner />} Send with PDF attached
+          {busy && <Spinner />} Send with {attach === "both" ? "PDF + Word" : "PDF"} attached
         </button>
       ) : (
         <>
