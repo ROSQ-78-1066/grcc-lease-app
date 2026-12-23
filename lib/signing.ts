@@ -1,6 +1,6 @@
 import { config, folderPath, META_FOLDER } from "./config";
 import { DealRecord, loadDeal, saveDeal } from "./deals";
-import { emailEnabled, sendMail } from "./email";
+import { emailEnabled, sendMail, staffReplyTo } from "./email";
 import { longDate, safeName } from "./lease";
 import { newId, sealLink, sha256Hex } from "./links";
 import { AnchorMap, appendCertificate, appendUploads, etTime, findAnchors, pageCount, sealPdf, stampSigner } from "./pdfsign";
@@ -194,7 +194,7 @@ export async function notifyCurrent(env: Envelope, egnyteToken: string): Promise
   if (emailEnabled() && s.email) {
     await sendMail({
       to: [s.email],
-      replyTo: env.sentBy.email || undefined,
+      replyTo: staffReplyTo(env.sentBy.email),
       subject: `Please sign: ${env.title}`,
       text:
         `Hello ${s.name},\n\n` +
@@ -412,7 +412,7 @@ async function finalize(storage: Storage, env: Envelope) {
     try {
       await sendMail({
         to,
-        replyTo: env.sentBy.email || undefined,
+        replyTo: staffReplyTo(env.sentBy.email),
         subject: `${env.kind === "lease" ? "Fully Executed Lease" : "Signed Letter of Intent"} – ${key}`,
         text:
           `Hello,\n\nAll parties have signed the ${env.kind === "lease" ? "lease" : "letter of intent"} for ${deal?.form.tenantLegalName ?? key}, Suite ${deal?.form.suiteNumber ?? ""}. ` +

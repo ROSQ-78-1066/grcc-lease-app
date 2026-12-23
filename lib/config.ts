@@ -80,6 +80,8 @@ export const config = {
   email: {
     provider: env("EMAIL_PROVIDER", "none") as "resend" | "smtp" | "none",
     from: env("EMAIL_FROM"),
+    /** Optional: replies to (and the sender's copy of) app emails go here instead of the signed-in user's Egnyte email. */
+    replyTo: env("EMAIL_REPLY_TO"),
     resendApiKey: env("RESEND_API_KEY"),
     smtp: {
       host: env("SMTP_HOST"),

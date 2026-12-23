@@ -1,6 +1,6 @@
 import { PDFDocument, PDFFont, rgb, StandardFonts } from "pdf-lib";
 import { config, folderPath, META_FOLDER } from "./config";
-import { emailEnabled, sendMail } from "./email";
+import { emailEnabled, sendMail, staffReplyTo } from "./email";
 import { safeName } from "./lease";
 import { newId, sealLink } from "./links";
 import { ansi, etTime } from "./pdfsign";
@@ -132,7 +132,7 @@ export async function createLink(
       : "";
     await sendMail({
       to: [rec.prospectEmail],
-      replyTo: createdBy.email || undefined,
+      replyTo: staffReplyTo(createdBy.email),
       ...(rec.open
         ? {
             subject: "Your reusable tenant application link – Roger B. Chaffee Memorial Blvd. SE",

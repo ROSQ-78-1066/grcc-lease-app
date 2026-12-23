@@ -10,6 +10,9 @@ export interface Mail {
   attachments?: { filename: string; content: Buffer }[];
 }
 
+/** Address for replies and the staff copy: EMAIL_REPLY_TO if set, else the signed-in user's email. */
+export const staffReplyTo = (userEmail?: string | null): string | undefined => config.email.replyTo || userEmail || undefined;
+
 export const emailEnabled = () => config.email.provider !== "none" && !!config.email.from;
 
 export async function sendMail(m: Mail): Promise<void> {

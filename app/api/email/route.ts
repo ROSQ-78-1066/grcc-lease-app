@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { loadDeal, saveDeal } from "@/lib/deals";
-import { emailEnabled, sendMail } from "@/lib/email";
+import { emailEnabled, sendMail, staffReplyTo } from "@/lib/email";
 import { withAuth } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -26,8 +26,8 @@ export const POST = withAuth(async (session, storage, req) => {
 
   await sendMail({
     to,
-    cc: session.user.email ? [session.user.email] : [],
-    replyTo: session.user.email || undefined,
+    cc: staffReplyTo(session.user.email) ? [staffReplyTo(session.user.email)!] : [],
+    replyTo: staffReplyTo(session.user.email),
     subject,
     text: message,
     attachments,
